@@ -221,9 +221,14 @@ final class DictationController {
         /// Measured: a `CGEvent.post` to `.cghidEventTap` increments the keyDown counter
         /// in `.hidSystemState` as well as `.combinedSessionState` — five synthetic key
         /// pairs moved both by five — so no source state distinguishes our typing from
-        /// the user's. Bracketing a single AX query is unaffected, since we do not type
-        /// inside one. A reading kept *across* our own injection is, and only the
-        /// pointer counters survive it: `TextInjector` posts keyboard events exclusively.
+        /// the user's. A reading kept *across* our own injection is useless for keys,
+        /// and only the pointer counters survive it: `TextInjector` posts keyboard
+        /// events exclusively.
+        ///
+        /// Bracketing a single AX query is affected too, though nothing is typed inside
+        /// one: the counter reports a key-down up to half a second late, so a keystroke
+        /// posted before the bracket can land in it. `liveInjectionInputStayedUnchanged`
+        /// allows for exactly those.
         var pointerOnly: LiveInjectionInputEpoch {
             LiveInjectionInputEpoch(
                 keyDown: 0,
@@ -618,11 +623,39 @@ final class DictationController {
         wasStagedBeforeCurrentProbe && anchorUnchanged && exactElementFocused == true
     }
 
+    /// Whether the system input counters say nobody touched anything between two reads.
+    ///
+    /// The pointer counters have to be identical: this app never posts a click. The
+    /// key counter may have moved by as many key-downs as this app posted recently
+    /// enough that the counter can still be catching up on them — see
+    /// `TextInjector.ownKeyDownReportingWindow`. Comparing it exactly called our own
+    /// typing the user's: on 2026-11-29 21:06 it went 16256 → 16257 across a 2 ms AX
+    /// query, 172 ms after the fifth character was posted, with no key pressed and no
+    /// click, and the sentence went to the clipboard. Three of the 58 sentences in that
+    /// week's diagnostics ended that way, each with the counter up by exactly the number
+    /// of keystrokes this app had posted.
+    ///
+    /// Movement beyond that allowance is still somebody typing. A real key that hides
+    /// inside it is caught where it was always going to be caught: the event tap sets
+    /// `lastForeignInputAt` on its next turn and the anchor comparison stops the write.
     static func liveInjectionInputStayedUnchanged(
         before: LiveInjectionInputEpoch,
-        after: LiveInjectionInputEpoch
+        after: LiveInjectionInputEpoch,
+        ownKeyDownsPossiblyUnreported: Int = 0
     ) -> Bool {
-        before == after
+        before.pointerOnly == after.pointerOnly
+            && after.keyDown &- before.keyDown <= UInt32(max(0, ownKeyDownsPossiblyUnreported))
+    }
+
+    /// The same question, asked of the counters as they stand now.
+    private static func liveInjectionInputStayedUnchanged(
+        since before: LiveInjectionInputEpoch
+    ) -> Bool {
+        liveInjectionInputStayedUnchanged(
+            before: before,
+            after: currentLiveInjectionInputEpoch(),
+            ownKeyDownsPossiblyUnreported: TextInjector.ownKeyDownsPossiblyUnreported()
+        )
     }
 
     /// Whether an element-identity mismatch may stop live typing without also
@@ -815,7 +848,8 @@ final class DictationController {
             anchorUnchanged: anchorUnchanged,
             inputSinceAXWorkUnchanged: Self.liveInjectionInputStayedUnchanged(
                 before: epochBeforeAXWork,
-                after: now
+                after: now,
+                ownKeyDownsPossiblyUnreported: TextInjector.ownKeyDownsPossiblyUnreported()
             ),
             pointerSinceUtteranceUnchanged: Self.pointerInputStayedUnchanged(
                 since: injectionPointerEpoch,
@@ -867,6 +901,8 @@ final class DictationController {
         values["leftClickCounter"] = String(counters.leftMouseDown)
         values["rightClickCounter"] = String(counters.rightMouseDown)
         values["otherClickCounter"] = String(counters.otherMouseDown)
+        // Beside the key counter, so a jump in it can be read as ours or the user's.
+        values["ownKeyDownsRecent"] = String(TextInjector.ownKeyDownsPossiblyUnreported())
         DictationDiagnostics.record(event, texts: texts, fields: values)
     }
 
@@ -1546,10 +1582,7 @@ final class DictationController {
             return
         }
         if let inputEpochBeforeBlockingAXQuery,
-           !Self.liveInjectionInputStayedUnchanged(
-                before: inputEpochBeforeBlockingAXQuery,
-                after: Self.currentLiveInjectionInputEpoch()
-           ) {
+           !Self.liveInjectionInputStayedUnchanged(since: inputEpochBeforeBlockingAXQuery) {
             // The event tap shares the main run loop and cannot update its timestamp
             // while AX blocks it. WindowServer counters are independent evidence that
             // a click/key arrived during that gap, so never authorize a write from the
@@ -1742,10 +1775,7 @@ final class DictationController {
         }
         if deleteCount == 0,
            let inputEpochBeforeBlockingAXQuery,
-           !Self.liveInjectionInputStayedUnchanged(
-                before: inputEpochBeforeBlockingAXQuery,
-                after: Self.currentLiveInjectionInputEpoch()
-           ) {
+           !Self.liveInjectionInputStayedUnchanged(since: inputEpochBeforeBlockingAXQuery) {
             // Selection/text ownership checks above can block just like the focus read.
             // Revalidate the independent input counters after the last such query and
             // immediately before the append-only mutation.

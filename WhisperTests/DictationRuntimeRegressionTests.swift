@@ -653,6 +653,67 @@ import Testing
         }
     }
 
+    /// 2026-11-29 21:06:18, and twice more that week: five characters typed, nobody
+    /// touching the keyboard, and the sixth partial stopped with "hardware input arrived
+    /// while checking field identity". The key counter had gone 16256 → 16257 across a
+    /// 2 ms AX query — the app's own fifth keystroke, posted 172 ms earlier and only
+    /// then reported. The sentence went to the clipboard.
+    @Test func ourOwnLateReportedKeystrokeIsNotTheUserTyping() {
+        let before = DictationController.LiveInjectionInputEpoch(
+            keyDown: 16_256,
+            leftMouseDown: 4_247,
+            rightMouseDown: 49,
+            otherMouseDown: 0
+        )
+        let oneKeyLater = DictationController.LiveInjectionInputEpoch(
+            keyDown: 16_257,
+            leftMouseDown: 4_247,
+            rightMouseDown: 49,
+            otherMouseDown: 0
+        )
+        #expect(DictationController.liveInjectionInputStayedUnchanged(
+            before: before,
+            after: oneKeyLater,
+            ownKeyDownsPossiblyUnreported: 1
+        ))
+        // With nothing of ours outstanding, the same movement is the user's.
+        #expect(!DictationController.liveInjectionInputStayedUnchanged(
+            before: before,
+            after: oneKeyLater,
+            ownKeyDownsPossiblyUnreported: 0
+        ))
+        // More key-downs than this app can account for is still somebody typing.
+        #expect(!DictationController.liveInjectionInputStayedUnchanged(
+            before: before,
+            after: .init(keyDown: 16_258, leftMouseDown: 4_247, rightMouseDown: 49, otherMouseDown: 0),
+            ownKeyDownsPossiblyUnreported: 1
+        ))
+        // This app never posts a click, so no allowance covers one.
+        #expect(!DictationController.liveInjectionInputStayedUnchanged(
+            before: before,
+            after: .init(keyDown: 16_257, leftMouseDown: 4_248, rightMouseDown: 49, otherMouseDown: 0),
+            ownKeyDownsPossiblyUnreported: 5
+        ))
+        // The counter is a 32-bit count since the WindowServer started and may wrap.
+        #expect(DictationController.liveInjectionInputStayedUnchanged(
+            before: .init(keyDown: .max, leftMouseDown: 1, rightMouseDown: 1, otherMouseDown: 1),
+            after: .init(keyDown: 0, leftMouseDown: 1, rightMouseDown: 1, otherMouseDown: 1),
+            ownKeyDownsPossiblyUnreported: 1
+        ))
+    }
+
+    /// Measured the same day: a posted key-down reaches `counterForEventType` up to
+    /// 474 ms later in the field, ~245 ms in a probe. One second covers both with room,
+    /// and after it a keystroke of ours has been reported and can no longer excuse one.
+    @Test func onlyOurRecentKeystrokesCanStillBeUnreported() {
+        let posted: [TimeInterval] = [100.0, 100.4, 100.9, 101.2]
+        #expect(TextInjector.ownKeyDownReportingWindow == 1.0)
+        #expect(TextInjector.ownKeyDowns(postedAtUptimes: posted, possiblyUnreportedAt: 101.3) == 3)
+        #expect(TextInjector.ownKeyDowns(postedAtUptimes: posted, possiblyUnreportedAt: 102.1) == 1)
+        #expect(TextInjector.ownKeyDowns(postedAtUptimes: posted, possiblyUnreportedAt: 105) == 0)
+        #expect(TextInjector.ownKeyDowns(postedAtUptimes: [], possiblyUnreportedAt: 105) == 0)
+    }
+
     @Test func theReconnectAfterEachSentenceDoesNotLookLikeAnOutage() {
         typealias Status = RealtimeClient.Status
         func showsAtOnce(_ status: Status, shown: Status) -> Bool {

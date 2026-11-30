@@ -1029,6 +1029,45 @@ enum TextInjector {
         return actual.utf16.count == text.utf16.count && actual == text
     }
 
+    // MARK: - Our own key-downs, as the system counter will report them
+
+    /// How long after posting a key-down of ours may still be missing from
+    /// `CGEventSource.counterForEventType`.
+    ///
+    /// Measured 2026-11-29. That counter is not live: a key-down posted here showed up
+    /// in it ~245 ms later in a standalone probe, and up to 474 ms later across a week
+    /// of field diagnostics (3,597 readings that had not caught up yet, median 52 ms,
+    /// none past half a second). One second is twice the worst seen.
+    static let ownKeyDownReportingWindow: TimeInterval = 1.0
+
+    private static var recentOwnKeyDownUptimes: [TimeInterval] = []
+
+    /// Every key-down this app posts goes through here: one per Unicode chunk, one per
+    /// backspace, one for ⌘V.
+    private static func noteOwnKeyDown() {
+        let now = ProcessInfo.processInfo.systemUptime
+        recentOwnKeyDownUptimes.removeAll { now - $0 >= ownKeyDownReportingWindow }
+        recentOwnKeyDownUptimes.append(now)
+    }
+
+    /// How many of our own key-downs the system counter may not have reported yet.
+    static func ownKeyDownsPossiblyUnreported() -> Int {
+        ownKeyDowns(
+            postedAtUptimes: recentOwnKeyDownUptimes,
+            possiblyUnreportedAt: ProcessInfo.processInfo.systemUptime
+        )
+    }
+
+    static func ownKeyDowns(
+        postedAtUptimes: [TimeInterval],
+        possiblyUnreportedAt nowUptime: TimeInterval
+    ) -> Int {
+        postedAtUptimes.count { posted in
+            let age = nowUptime - posted
+            return age >= 0 && age < ownKeyDownReportingWindow
+        }
+    }
+
     private static func postUnicode(_ units: [UniChar]) {
         writeEpoch &+= 1
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
@@ -1037,6 +1076,7 @@ enum TextInjector {
             DictationDiagnostics.record("unicode_event_creation_failed")
             return
         }
+        noteOwnKeyDown()
 
         var buffer = units
         for event in [down, up] {
@@ -1068,6 +1108,7 @@ enum TextInjector {
 
     private static func postPreparedKey(_ events: [CGEvent]) {
         writeEpoch &+= 1
+        noteOwnKeyDown()
         for event in events { event.post(tap: .cgSessionEventTap) }
     }
 
