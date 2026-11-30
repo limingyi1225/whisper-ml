@@ -9,6 +9,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Whisper 的稳定版更新</description>
         <language>zh-CN</language>
         <item>
+            <title>1.20</title>
+            <pubDate>Sun, 29 Nov 2026 21:29:51 -0500</pubDate>
+            <link>https://github.com/limingyi1225/whisper-ml/releases/tag/v1.20</link>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>1.20</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Whisper 1.20
+
+- 修复：戴蓝牙耳机（如 AirPods）时，每句话开头一两秒没录上的问题。耳机麦克风刚打开时会先送一段静音；现在戴蓝牙耳机时改用 Mac 自带的麦克风录音，按下就能说，听歌的音质也不会在按键时变差。Mac 合盖或没有自带麦克风时，仍然用耳机的麦克风。
+- 修复：没碰键盘，句子却打到一半停下、只提示“完整内容已复制”的问题。
+]]></description>
+            <enclosure url="https://github.com/limingyi1225/whisper-ml/releases/download/v1.20/Whisper-1.20-21.dmg" length="3375501" type="application/octet-stream" sparkle:edSignature="yuYmAS1SzcVevTGw/KsGSOCkV5y4ko+wQcvdiL+SIYQSKI/H3zk3QS2xf5eHN4tsWU2kcMvpu30PjRyEZfmpDg=="/>
+        </item>
+        <item>
             <title>1.19</title>
             <pubDate>Sun, 22 Nov 2026 22:29:24 -0500</pubDate>
             <link>https://github.com/limingyi1225/whisper-ml/releases/tag/v1.19</link>
@@ -248,6 +262,6 @@ Adds optional local dictation diagnostics, disabled by default, with bounded log
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: PrcnJ1anGN/kj0iwVBlbd+3XKAXxmTT7A+R2urZMnxg6u0Nv9o97aOgaBIs3CMAFdZVxL2H4QChvuqZigW9MBA==
-length: 20471
+edSignature: sk2fDEhxRoad0eDklrw3tRcXKRB3Z/ywMWKCZ7bBHjaf+TDc8IhH0yHkTpq/1W+Mpdt1jkLVrraSGVC5tNy3Aw==
+length: 21702
 -->
