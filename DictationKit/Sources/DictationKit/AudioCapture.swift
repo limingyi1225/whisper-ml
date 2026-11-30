@@ -88,7 +88,11 @@ public nonisolated final class AudioCapture: @unchecked Sendable {
         public let generation: UInt64?
     }
 
-    private let engine = AVAudioEngine()
+    /// Replaced, never re-pointed, when the microphone choice changes — see
+    /// `selectInputDevice`. Main thread only, like the rest of engine control.
+    private var engine = AVAudioEngine()
+    /// The device the current engine was built for: nil follows the system default.
+    private var routedInputDevice: AudioDeviceID?
     private let targetFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
         sampleRate: 24_000,
@@ -123,10 +127,13 @@ public nonisolated final class AudioCapture: @unchecked Sendable {
         // be silently lost.
         configChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
-            object: engine,
+            object: nil,
             queue: .main
-        ) { [weak self] _ in
-            self?.handleConfigurationChange()
+        ) { [weak self] notification in
+            // The engine is replaced when the microphone choice changes, so match
+            // against whichever one is current rather than registering for one object.
+            guard let self, (notification.object as AnyObject?) === self.engine else { return }
+            self.handleConfigurationChange()
         }
     }
 
@@ -266,6 +273,7 @@ public nonisolated final class AudioCapture: @unchecked Sendable {
     /// engine. Shared by the first start of a gesture and by the rebuild after a
     /// configuration change, so the two can never drift apart.
     private func startEngine() -> Bool {
+        selectInputDevice()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0 else {
@@ -287,6 +295,37 @@ public nonisolated final class AudioCapture: @unchecked Sendable {
             log.error("engine start failed: \(error.localizedDescription)")
             input.removeTap(onBus: 0)
             return false
+        }
+    }
+
+    /// Records from the Mac's own microphone while the system input is a Bluetooth
+    /// headset, whose microphone delivers silence for its first second and a half
+    /// (`AudioInputRoutePolicy` has the measurements).
+    ///
+    /// Only ever called with the engine stopped. A change of choice builds a new
+    /// engine: one that has never been pointed anywhere follows the system default,
+    /// and one that has already run cannot safely be pointed somewhere else.
+    ///
+    /// Pointing a fresh engine at a device makes it post one configuration change of
+    /// its own just after it starts. That goes through `handleConfigurationChange` like
+    /// any other: the rebuild finds the choice unchanged and keeps this engine. It
+    /// happens once per choice, not once per press.
+    private func selectInputDevice() {
+        let wanted = AudioInputRoute.deviceToPin()
+        guard wanted != routedInputDevice else { return }
+        routedInputDevice = wanted
+        engine = AVAudioEngine()
+        guard let wanted else {
+            log.info("recording from the system default input")
+            return
+        }
+        if AudioInputRoute.pin(engine, to: wanted) {
+            log.info("system input is Bluetooth; recording from the built-in microphone")
+        } else {
+            // Remembering the choice keeps a device that refuses from costing a new
+            // engine on every press; the fresh engine below follows the default.
+            log.error("could not select the built-in microphone; using the system default")
+            engine = AVAudioEngine()
         }
     }
 
