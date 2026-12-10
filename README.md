@@ -2,7 +2,7 @@
 
 按住右 ⌘ 说话，松手出字。中文、英文、中英混说都行。
 
-菜单栏常驻，没有 Dock 图标。默认走 Relay 上的 Gemini 3.5 Transcribe Live SMART：
+菜单栏常驻，没有 Dock 图标。默认走 Relay 上的 Gemini Transcribe Live 1 SMART：
 说话过程中文字就会实时打进你正在输入的那个 App，最终结果已经包含口头禅、
 自我修正和标点整理，不再额外调用一个整理模型。
 
@@ -91,9 +91,9 @@ open -n --env WHISPER_INJECTION_SELFTEST=2 --env WHISPER_SELFTEST_APP=TextEdit /
 > ——`UserDefaults` 里存的 `"fn"` 解析不出对应的枚举值，就走了默认值，App 不会提示。
 > 如果你按住 Fn 发现没反应，去设置里重新挑一个键即可。
 
-转写模型有两个，在设置里自己选：**Gemini 3.5 Transcribe Live**（默认）和 **Soniox v6**。
-设置里的名字还是 3.5，但 Relay 从 2026-12-10 起向 Google 请求的是它的接班型号
-Gemini Transcribe Live 1（同一套接口，行为实测一致）。
+转写模型有两个，在设置里自己选：**Gemini Transcribe Live 1**（默认）和 **Soniox v6**。
+1.20 及更早的版本在设置里仍把它叫 Gemini 3.5 Transcribe Live，用的是同一条线路：Relay 从
+2026-12-10 起统一向 Google 请求 Gemini Transcribe Live 1（同一套接口，行为实测一致）。
 文本整理没有单独开关，跟着模型走：Gemini 由 SMART 转写在同一次请求中完成整理；Soniox
 不做整理——选它就是为了快，说了什么就出什么，口头禅和改口都会原样留下。
 

@@ -48,6 +48,9 @@ public enum TranscriptionProvider: String, Sendable {
 }
 
 public enum TranscriptionModel: String, CaseIterable, Sendable {
+    /// The raw value is the id of the Gemini route, not of the model behind it: it is
+    /// what every released app has stored and sends, so it stays while the relay asks
+    /// Google for the current model (`gemini-transcribe-live-1` since 2026-12-10).
     case geminiLive = "gemini-3.5-transcribe-live"
     case sonioxLive = "stt-rt-v6"
 

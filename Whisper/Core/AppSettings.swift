@@ -59,7 +59,7 @@ extension TranscriptionModel: @retroactive Identifiable {
 
     var displayName: String {
         switch self {
-        case .geminiLive: "Gemini 3.5 Transcribe Live"
+        case .geminiLive: "Gemini Transcribe Live 1"
         case .sonioxLive: "Soniox v6"
         }
     }

@@ -943,7 +943,7 @@ import Testing
         #expect(TranscriptionModel.allCases.first == .geminiLive)
         // Each is offered under its own name; neither is presented as a fallback.
         #expect(TranscriptionModel.allCases.map(\.displayName)
-            == ["Gemini 3.5 Transcribe Live", "Soniox v6"])
+            == ["Gemini Transcribe Live 1", "Soniox v6"])
     }
 
     /// The two OpenAI models left the picker in 1.19. An install that had one selected
