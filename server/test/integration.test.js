@@ -670,7 +670,7 @@ test("Gemini bridge translates the app protocol and returns snapshot plus final"
     assert.match(upstreamRequestURL, /[?&]key=server-only-gemini-key(?:&|$)/);
     assert.deepEqual(upstreamEvents[0], {
       setup: {
-        model: "models/gemini-3.5-transcribe-live",
+        model: "models/gemini-transcribe-live-1",
         generationConfig: { responseModalities: ["TEXT"] },
         realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
         inputAudioTranscription: {

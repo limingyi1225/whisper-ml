@@ -7,7 +7,18 @@ import {
   validateRealtimeEvent,
 } from "./realtime.js";
 
+// The id the app sends and the allowlist names. It is a label for "the Gemini route":
+// every released app (1.17–1.20) sends this string, so it stays even though the model
+// behind it has moved on.
 const GEMINI_MODEL = "gemini-3.5-transcribe-live";
+// The model Google is actually asked for. Switched 2026-12-10, the day it was released,
+// after running both on the same audio from this server: 24 kHz accepted, one final
+// frame then generationComplete and never turnComplete, cumulative SMART finals, the
+// 60 s idle abort and the audioStreamEnd keep-alive are all unchanged — everything below
+// that says "measured" still holds. What differs is text: no spaces around English
+// words inside Chinese, no full stop on a lone 「不对」, and a long paragraph is no
+// longer turned into a markdown list. To go back, put GEMINI_MODEL here.
+const GEMINI_UPSTREAM_MODEL = "gemini-transcribe-live-1";
 // Gemini Transcribe documents a 10-minute Live session ceiling. RealtimeClient
 // refreshes 60 seconds before this synthetic OpenAI-compatible expiry, leaving a
 // full minute before Google's provider-side limit.
@@ -129,7 +140,7 @@ export function geminiSetupFromSessionUpdate(event) {
   }
   return {
     setup: {
-      model: `models/${GEMINI_MODEL}`,
+      model: `models/${GEMINI_UPSTREAM_MODEL}`,
       generationConfig: { responseModalities: ["TEXT"] },
       realtimeInputConfig: {
         automaticActivityDetection: { disabled: true },

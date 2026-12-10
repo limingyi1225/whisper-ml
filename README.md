@@ -92,6 +92,8 @@ open -n --env WHISPER_INJECTION_SELFTEST=2 --env WHISPER_SELFTEST_APP=TextEdit /
 > 如果你按住 Fn 发现没反应，去设置里重新挑一个键即可。
 
 转写模型有两个，在设置里自己选：**Gemini 3.5 Transcribe Live**（默认）和 **Soniox v6**。
+设置里的名字还是 3.5，但 Relay 从 2026-12-10 起向 Google 请求的是它的接班型号
+Gemini Transcribe Live 1（同一套接口，行为实测一致）。
 文本整理没有单独开关，跟着模型走：Gemini 由 SMART 转写在同一次请求中完成整理；Soniox
 不做整理——选它就是为了快，说了什么就出什么，口头禅和改口都会原样留下。
 
