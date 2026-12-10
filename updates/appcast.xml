@@ -9,6 +9,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Whisper 的稳定版更新</description>
         <language>zh-CN</language>
         <item>
+            <title>1.21</title>
+            <pubDate>Thu, 10 Dec 2026 13:50:12 -0500</pubDate>
+            <link>https://github.com/limingyi1225/whisper-ml/releases/tag/v1.21</link>
+            <sparkle:version>22</sparkle:version>
+            <sparkle:shortVersionString>1.21</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.4</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Whisper 1.21
+
+- Gemini 线路换成了 Google 新发布的 Gemini Transcribe Live 1，设置里的模型名同步改了。中英文混说时，英文单词两边不再加空格；长段话不会再被自动改成列表；订单号、验证码这类字母数字更准。
+- 修复：用 Gemini 时按住超过两秒却没说话，要等五六秒才报错的问题。现在约两秒后安静结束。
+
+这两项改动在服务器端，旧版本也已经生效；这次更新只是把设置里的名字改过来。
+]]></description>
+            <enclosure url="https://github.com/limingyi1225/whisper-ml/releases/download/v1.21/Whisper-1.21-22.dmg" length="3376013" type="application/octet-stream" sparkle:edSignature="c34uFH3JK2lhxuvskbrCU0uP1fpLw3W2XsrbYXVj5ePJgnZ9qqDIkvHK/aMDVBti3LIl56HsjfZNptBH+AU7Cg=="/>
+        </item>
+        <item>
             <title>1.20</title>
             <pubDate>Sun, 29 Nov 2026 21:29:51 -0500</pubDate>
             <link>https://github.com/limingyi1225/whisper-ml/releases/tag/v1.20</link>
@@ -262,6 +278,6 @@ Adds optional local dictation diagnostics, disabled by default, with bounded log
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: sk2fDEhxRoad0eDklrw3tRcXKRB3Z/ywMWKCZ7bBHjaf+TDc8IhH0yHkTpq/1W+Mpdt1jkLVrraSGVC5tNy3Aw==
-length: 21702
+edSignature: gWyWwIjl2echycvK6aIJ6WHOJjrBkQHwLHS9BMDy1e3h4NE1lSZQqunIm0jXMsnJw74Ca9+17weX/9t6NZmKCw==
+length: 22984
 -->
