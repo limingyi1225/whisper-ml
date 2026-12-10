@@ -99,6 +99,9 @@ test("Gemini silence deadlines distinguish quiet, uncertain, and long turns", ()
   }), 3_000);
   assert.equal(geminiSilentTurnDeadlineMs({
     ...deadlines, audioMs: 2_500, provenQuiet: true,
+  }), 1_800, "a long hold proven quiet no longer waits out the full deadline");
+  assert.equal(geminiSilentTurnDeadlineMs({
+    ...deadlines, audioMs: 2_500, provenQuiet: false,
   }), 5_000);
   assert.equal(geminiSilentTurnDeadlineMs({
     audioMs: 500,
@@ -981,11 +984,11 @@ test("an unanswered audio turn fails and retires its provider session", async ()
     );
     assert.equal(clientClose, null, "and must not cost the socket");
 
-    // A turn that carried enough audio to hold a sentence and draws no response at all
-    // has an uncertain provider boundary. It must fail and retire this transport, not
-    // fabricate an empty completion and leave a late provider result free to attach to
-    // the next turn. (A short, locally quiet turn is the accidental-tap case and is
-    // covered separately; see the short-quiet-turn test.)
+    // A turn that carried enough audio to hold a sentence, drew no response at all, and
+    // whose samples are all zero is a microphone that delivered nothing — the user may
+    // have been speaking. It must fail and retire this transport, not fabricate an empty
+    // completion. (A quiet room is not zeros and ends quietly at any length; see the
+    // short-quiet-turn and long-quiet-hold tests.)
     client.send(JSON.stringify({
       type: "input_audio_buffer.clear",
       event_id: "whisper-turn-2-1",
@@ -994,7 +997,7 @@ test("an unanswered audio turn fails and retires its provider session", async ()
       type: "input_audio_buffer.append",
       event_id: "whisper-turn-2-2",
       // 24 kHz mono 16-bit is 48 bytes per millisecond, so this is 2.5 s of audio —
-      // past the boundary where silence is read as "nothing was said".
+      // long enough that zero-valued samples mean a dead input, not an accidental tap.
       audio: Buffer.alloc(120_000, 0).toString("base64"),
     }));
     const started = Date.now();
@@ -2904,6 +2907,94 @@ test("a short locally quiet turn Gemini never answers ends quietly", async () =>
       Date.now() - started < 5_000,
       "and it must not wait out the deadline meant for turns that carried speech",
     );
+  } finally {
+    client.close();
+    await close(relayServer);
+    await close(upstreamServer);
+  }
+});
+
+test("a long silent hold in a live room ends quietly instead of failing", async () => {
+  // Seen 2026-12-10: holding the trigger key for 2–2.5 s without speaking (room tone,
+  // RMS 614 and 688) waited out the full five-second deadline and then reported a
+  // failure, while the same silence held for under two seconds ended quietly. Length
+  // is not evidence of speech; interims are, and a spoken turn this long always has
+  // them. Only zero-valued audio — a dead microphone — still fails at this length.
+  const upstreamServer = http.createServer();
+  const upstreamWSS = new WebSocketServer({ server: upstreamServer });
+  upstreamWSS.on("connection", (socket) => {
+    socket.on("message", (data) => {
+      const event = JSON.parse(data.toString("utf8"));
+      if (event.setup) socket.send(JSON.stringify({ setupComplete: {} }));
+      // Everything else is met with silence, which is the case under test.
+    });
+  });
+  const upstreamPort = await listen(upstreamServer);
+
+  const relayServer = http.createServer();
+  const relayWSS = new WebSocketServer({ server: relayServer });
+  const turnEvents = [];
+  relayWSS.on("connection", (downstream) => {
+    bridgeGeminiRealtime(downstream, {
+      ...baseConfig,
+      geminiLiveURL: `ws://127.0.0.1:${upstreamPort}/live`,
+      geminiSilentTurnTimeoutMs: 5_000,
+      geminiShortTurnTimeoutMs: 150,
+      geminiFinalFallbackDelayMs: 30_000,
+    }, { onTurn: (event) => turnEvents.push(event) });
+  });
+  const relayPort = await listen(relayServer);
+  const client = new WebSocket(`ws://127.0.0.1:${relayPort}`);
+  const downstreamEvents = [];
+  let clientClose = null;
+  client.on("close", (code) => { clientClose = code; });
+  client.on("message", (data) => {
+    downstreamEvents.push(JSON.parse(data.toString("utf8")));
+  });
+  const completed = () => downstreamEvents.filter(
+    (event) => event.type === "conversation.item.input_audio_transcription.completed",
+  );
+
+  try {
+    await new Promise((resolve, reject) => {
+      client.once("open", resolve);
+      client.once("error", reject);
+    });
+    client.send(JSON.stringify(geminiSessionUpdate("whisper-session-1")));
+    assert.ok(await waitUntil(
+      () => downstreamEvents.some((event) => event.type === "session.updated"),
+    ));
+
+    client.send(JSON.stringify({
+      type: "input_audio_buffer.clear",
+      event_id: "whisper-turn-1-1",
+    }));
+    client.send(JSON.stringify({
+      type: "input_audio_buffer.append",
+      event_id: "whisper-turn-1-2",
+      // 2.5 s of room tone: a sine of amplitude 800 has an RMS near 566, inside the
+      // range real silent rooms measured and below the speech line of 1000.
+      audio: pcm16Tone(2_500, 800).toString("base64"),
+    }));
+    client.send(JSON.stringify({
+      type: "input_audio_buffer.commit",
+      event_id: "whisper-turn-1-3",
+    }));
+
+    const started = Date.now();
+    assert.ok(await waitUntil(() => completed().length === 1));
+    assert.equal(completed()[0].transcript, "");
+    assert.equal(completed()[0].session_replacement_required, true);
+    assert.ok(
+      !downstreamEvents.some((event) => event.type === "error"),
+      "saying nothing is not a failure, however long the key was held",
+    );
+    assert.ok(await waitUntil(() => clientClose === 1012));
+    assert.ok(
+      Date.now() - started < 2_000,
+      "and it must end on the quiet deadline, not the five-second one",
+    );
+    assert.equal(turnEvents.find((event) => event.event === "end")?.outcome, "silent");
   } finally {
     client.close();
     await close(relayServer);

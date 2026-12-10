@@ -55,8 +55,9 @@ const DEFAULT_IDLE_KEEPALIVE_MS = 25_000;
 // Without a bound here the turn hangs until the app's own ~20 s response timeout, which
 // the user sees as the HUD stuck transcribing and the trigger key going dead.
 const DEFAULT_SILENT_TURN_TIMEOUT_MS = 5_000;
-// A short turn that is also locally quiet gets a tighter deadline and a gentler
-// ending. Duration alone can never establish silence: "好的" and other real commands
+// A locally quiet turn gets a tighter deadline and a gentler ending (see
+// `turnIsProvenQuiet` for what "quiet" takes once the turn is no longer short).
+// Duration alone can never establish silence: "好的" and other real commands
 // routinely fit below two seconds. The audio is 24 kHz mono 16-bit PCM, so one
 // millisecond is 48 bytes.
 //
@@ -85,6 +86,12 @@ const DEFAULT_SHORT_UNCERTAIN_TURN_TIMEOUT_MS = 3_000;
 // text, and for real speech it always does. Losing a word therefore takes quiet audio
 // *and* a provider that failed to answer real speech, not either one alone.
 const QUIET_TURN_MAX_RMS = 1_000;
+// Below this the samples are zeros: a microphone that delivered nothing, not a quiet
+// room. Every room this relay has logged sits in the hundreds (524–866 for accidental
+// taps, 577–753 for deliberate silent holds), while a dead input measures exactly 0. A
+// long turn of zeros is the one unanswered turn that must still be reported — the user
+// may well have been speaking — so it is excluded from the quiet ending below.
+const DEAD_INPUT_MAX_RMS = 1;
 
 function accumulatePCM16Energy(turn, base64Audio) {
   const pcm = Buffer.from(base64Audio, "base64");
@@ -107,8 +114,13 @@ export function geminiSilentTurnDeadlineMs({
   uncertainShortMs = DEFAULT_SHORT_UNCERTAIN_TURN_TIMEOUT_MS,
   fullMs = DEFAULT_SILENT_TURN_TIMEOUT_MS,
 }) {
+  // A turn proven quiet gets the tight deadline whatever its length. Holding the key
+  // for three silent seconds used to wait out the full deadline and then report a
+  // failure (seen 2026-12-10: two of five silent holds, ~6 s each) although nothing had
+  // been said and nothing had gone wrong.
+  if (provenQuiet) return Math.min(quietShortMs, fullMs);
   if (audioMs >= SHORT_TURN_AUDIO_MS) return fullMs;
-  return Math.min(provenQuiet ? quietShortMs : uncertainShortMs, fullMs);
+  return Math.min(uncertainShortMs, fullMs);
 }
 
 function relayError(message, code, eventID, sessionReplacementRequired = false) {
@@ -356,18 +368,30 @@ export function bridgeGeminiRealtime(
   const turnHasSpeechEvidence = () => turn?.latestInterimSnapshot !== null
     || turn?.finalParts.some((part) => part.length > 0)
     || turnAudioRMS(turn) >= QUIET_TURN_MAX_RMS;
-  const turnIsProvenQuietAndShort = () =>
-    (turn?.audioBytes ?? 0) / AUDIO_BYTES_PER_MS < SHORT_TURN_AUDIO_MS
-    && !turnHasSpeechEvidence();
+  /// Nothing was said: no interim, no final, and audio below the speech line. Length no
+  /// longer matters, with one exception. Real speech of two seconds or more always has
+  /// interims by the time the key comes up — Gemini sends them every half second — so
+  /// their absence over a long turn is evidence, not a gap in it. A word spoken only
+  /// in the last instant of a long hold has no interim yet and is diluted in the RMS,
+  /// but its final lands ~0.3 s after the commit, well inside the quiet deadline.
+  ///
+  /// The exception is a long turn of zero-valued samples: that is a dead microphone,
+  /// and it keeps failing out loud after the full deadline exactly as before.
+  const turnIsProvenQuiet = () => {
+    if (turnHasSpeechEvidence()) return false;
+    const audioMs = (turn?.audioBytes ?? 0) / AUDIO_BYTES_PER_MS;
+    if (audioMs < SHORT_TURN_AUDIO_MS) return true;
+    return turnAudioRMS(turn) >= DEAD_INPUT_MAX_RMS;
+  };
 
-  /// How long this turn may stay silent before it is given up on. Duration changes only
-  /// the wait, never the outcome: a short uncertain turn fails after three seconds,
-  /// while only a short locally quiet turn may complete empty after 1.8 seconds.
+  /// How long this turn may stay silent before it is given up on. A turn proven quiet
+  /// may complete empty after 1.8 seconds; a short uncertain turn fails after three,
+  /// and a long one — speech evidence, or a dead input — after the full five.
   const silentTurnTimeoutMs = () => {
     const full = config.geminiSilentTurnTimeoutMs ?? DEFAULT_SILENT_TURN_TIMEOUT_MS;
     return geminiSilentTurnDeadlineMs({
       audioMs: (turn?.audioBytes ?? 0) / AUDIO_BYTES_PER_MS,
-      provenQuiet: turnIsProvenQuietAndShort(),
+      provenQuiet: turnIsProvenQuiet(),
       quietShortMs: config.geminiShortTurnTimeoutMs
         ?? DEFAULT_SHORT_TURN_TIMEOUT_MS,
       uncertainShortMs: config.geminiShortUncertainTurnTimeoutMs
@@ -398,9 +422,9 @@ export function bridgeGeminiRealtime(
         });
         return;
       }
-      if (turnIsProvenQuietAndShort()) {
-        // Short, locally quiet audio with no transcription evidence is an accidental
-        // trigger. `finishTurn` delivers the empty transcript and sets
+      if (turnIsProvenQuiet()) {
+        // Locally quiet audio with no transcription evidence is an accidental trigger
+        // or a change of mind. `finishTurn` delivers the empty transcript and sets
         // `session_replacement_required` on it, which retires this provider session
         // exactly as the error did — the app is told to reconnect, not that it failed.
         // Reporting this as an error made every accidental tap of the trigger key cost
@@ -412,8 +436,8 @@ export function bridgeGeminiRealtime(
         });
         return;
       }
-      // Anything not proven to be a short quiet tap may contain speech, and an empty
-      // completion would make the app erase or orphan what it already displayed. Fail
+      // Anything not proven quiet may contain speech, and an empty completion would
+      // make the app erase or orphan what it already displayed. Fail
       // it explicitly and close the transport; the next utterance must use a fresh
       // Gemini session.
       sendDownstream({
